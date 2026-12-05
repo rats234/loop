@@ -1,0 +1,128 @@
+# Loop Meter
+
+**See how much of your AI coding agent's bill is spent re-reading its own history.**
+
+An AI agent doesn't answer once. It plans, edits, runs tests and tries again, and on every step it re-sends everything that came before. That's the Loop Tax. Prompt caching makes those re-reads cheaper, but they still add up, and most people never see it.
+
+Loop Meter is a small local proxy that sits between your coding tool and the model API. It changes nothing and records the token counts for every step, so you can see where your money (or your plan's usage limit) is going.
+
+![The Loop Tax across three Claude Code sessions](docs/loop_tax_chart.png)
+
+In our first tests (3 Claude Code sessions, 48 steps, Sonnet 5.5):
+
+- **93%** of input tokens were context re-sent from earlier steps.
+- Each session started at **36k to 70k tokens** before doing any work, and grew every step.
+- Even at the cache discount, re-reads were **about half the input bill**.
+
+These are small tests on one tool. Run it on your own work and see what you get.
+
+## Quick start
+
+```bash
+git clone https://github.com/rats234/loop.git
+cd loop
+python3 -m pip install -r requirements.txt
+python3 loop_meter.py
+```
+
+In another terminal tab, point your tool at it. For Claude Code:
+
+```bash
+export ANTHROPIC_BASE_URL=http://127.0.0.1:8787/anthropic
+claude
+```
+
+Each step prints a line like this:
+
+```
+step  14 | anthropic | claude-sonnet-5-5    | in  106,892 | cache write   5,212 | cache hit  95.1% | out    830
+```
+
+When you're done, make your own chart:
+
+```bash
+python3 loop_meter.py chart
+```
+
+## Supported tools
+
+Run `python3 loop_meter.py setup` for the exact setup lines for each tool.
+
+| Tool | Sign-in | Mode | Status |
+|---|---|---|---|
+| Claude Code | API key | API key mode | ✅ Tested |
+| Claude Code | Claude Pro / Max subscription | API key mode | ✅ Tested |
+| Codex CLI | OpenAI API key | API key mode | 🧪 Experimental |
+| Gemini CLI | Gemini API key | API key mode | 🧪 Experimental |
+| Any OpenAI-compatible tool | API key | API key mode | 🧪 Experimental |
+| Codex CLI | ChatGPT login | Login mode | 🧪 Experimental |
+| Other login-based tools | Login | Login mode | 🧪 Experimental |
+| GitHub Copilot, Cursor | | | ❌ Not possible: their requests go through their own servers |
+
+"Experimental" means it's built and passes our tests against sample responses, but hasn't been confirmed with the real tool yet. If you try one, please report how it went, good or bad.
+
+Note: Gemini CLI's free Google sign-in for individuals has been discontinued by Google, so use a Gemini API key.
+
+## Two modes
+
+**API key mode** (`python3 loop_meter.py`) works with any tool that lets you change its API address. Each provider has its own path:
+
+| Provider | Address to give your tool |
+|---|---|
+| Anthropic | `http://127.0.0.1:8787/anthropic` |
+| OpenAI | `http://127.0.0.1:8787/openai/v1` |
+| Google Gemini | `http://127.0.0.1:8787/gemini` |
+| Anything else | `python3 loop_meter.py --upstream NAME=https://api.example.com`, then `http://127.0.0.1:8787/NAME` |
+
+**Login mode** (`python3 loop_meter.py intercept`) is for tools that sign in with an account instead of an API key, and ignore address settings. It runs on [mitmproxy](https://mitmproxy.org), which reads your own HTTPS traffic so it can see the token counts.
+
+```bash
+brew install mitmproxy
+python3 loop_meter.py intercept
+```
+
+Then, in the tab where you run your tool:
+
+```bash
+export HTTPS_PROXY=http://127.0.0.1:8080
+export NODE_EXTRA_CA_CERTS=~/.mitmproxy/mitmproxy-ca-cert.pem   # Node-based tools
+export SSL_CERT_FILE=~/.mitmproxy/mitmproxy-ca-cert.pem         # most others
+```
+
+⚠️ **About the certificate:** only the tab where you set these variables is measured. Some tools ignore these settings and only trust certificates in your system keychain. Adding the mitmproxy certificate there lets it read any HTTPS traffic sent through it, so only do that if you understand the risk, and remove it when you're done. Login mode only reads traffic; it never changes it.
+
+## Options
+
+```
+python3 loop_meter.py [proxy | intercept | setup | chart | report] [options]
+
+  --port PORT          default 8787 (8080 for intercept)
+  --log FILE           where to save step logs (default loop_meter.jsonl)
+  --default NAME       provider for requests with no path prefix (default anthropic)
+  --upstream NAME=URL  add or override a provider
+  --no-inject-usage    don't ask OpenAI chat streams to include token usage
+```
+
+## Privacy
+
+- Everything runs on your machine. Nothing is sent anywhere except to the API your tool was already calling.
+- The log stores token counts, model names and timings only. No prompts, code, responses or keys.
+- Requests and responses pass through unchanged. The one exception: for OpenAI chat streams, it asks the API to include token usage. Turn this off with `--no-inject-usage`.
+
+## Reporting a problem
+
+```bash
+python3 loop_meter.py report
+```
+
+This creates `loop_meter_report.txt` with your versions, recent token counts, and the *shape* of any replies the meter couldn't read (field names only, never content). Check it, then attach it to a [new issue](https://github.com/rats234/loop/issues).
+
+## How the numbers are worked out
+
+- **Re-sent context**: the share of input tokens served from the provider's prompt cache.
+- **Share of the input bill**: assumes cache reads cost 0.1x the normal input price and cache writes 1.25x. Rates differ by provider and change over time, so check your own.
+- Tiny side calls (under 5,000 tokens) are left out of charts.
+
+## License
+
+MIT
