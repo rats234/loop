@@ -44,6 +44,14 @@ When you're done, make your own chart:
 python3 loop_meter.py chart
 ```
 
+## Share your numbers (optional)
+
+```bash
+python3 loop_meter.py share
+```
+
+This shows you an anonymous summary first (token counts, cache hit rate, models; never prompts, code, file names or keys), asks for a yes, then opens a pre-filled GitHub issue. Nothing is sent unless you click Submit. Shared numbers will go into a public "State of the Loop Tax" comparison across tools and setups.
+
 ## Supported tools
 
 Run `python3 loop_meter.py setup` for the exact setup lines for each tool.
@@ -94,7 +102,7 @@ export SSL_CERT_FILE=~/.mitmproxy/mitmproxy-ca-cert.pem         # most others
 ## Options
 
 ```
-python3 loop_meter.py [proxy | intercept | setup | chart | report] [options]
+python3 loop_meter.py [proxy | intercept | setup | chart | share | report] [options]
 
   --port PORT          default 8787 (8080 for intercept)
   --log FILE           where to save step logs (default loop_meter.jsonl)
@@ -116,6 +124,12 @@ python3 loop_meter.py report
 ```
 
 This creates `loop_meter_report.txt` with your versions, recent token counts, and the *shape* of any replies the meter couldn't read (field names only, never content). Check it, then attach it to a [new issue](https://github.com/rats234/loop/issues).
+
+## Can't it just cut the tax automatically?
+
+We tried. We built a reducer that trimmed old file contents and tool output from the agent's history in cache-friendly batches, then ran the same 12-feature task with and without it, unattended, two runs each. Every run finished with all tests passing. But with trimming on, Claude Code re-read the files it needed, took about 45 steps instead of 31, and **cost about 45% more** ($2.25 vs $1.56 per run on average). Prompt caching already absorbs most of the re-reading, and an agent that loses context simply fetches it again.
+
+So Loop Meter measures and explains, and never edits your traffic. The savings that do work come from changing your setup, such as removing unused tools and servers that every step has to re-read.
 
 ## How the numbers are worked out
 
