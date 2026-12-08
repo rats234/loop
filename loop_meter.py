@@ -43,7 +43,7 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import Response, StreamingResponse
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 DEBUG_LOG = "loop_meter_debug.jsonl"
 ISSUES_URL = "https://github.com/rats234/loop/issues"
 
@@ -279,6 +279,7 @@ There are two modes. Pick the one that matches how your tool signs in.
 
 Only the terminal tab where you set these variables is measured.
 See your own chart:   python3 loop_meter.py chart
+Share anonymous stats (opt-in, token counts only):  python3 loop_meter.py share
 Something not working?  python3 loop_meter.py report   then attach the file to
 an issue at {issues}
 """
@@ -334,6 +335,69 @@ def make_report():
         f.write("\n".join(lines) + "\n")
     print("Saved loop_meter_report.txt. Check it, then attach it to an issue at")
     print(ISSUES_URL)
+
+
+def _sessions(rows):
+    """Split log rows into sessions: a meter restart or a 15+ minute gap starts a new one."""
+    out = []
+    for r in rows:
+        prev = out[-1][-1] if out else None
+        new = prev is None or r.get("step", 0) <= prev.get("step", 0) or (
+            r.get("ts") and prev.get("ts") and r["ts"] - prev["ts"] > 900)
+        if new:
+            out.append([r])
+        else:
+            out[-1].append(r)
+    return out
+
+
+def make_share(log_path):
+    """Opt-in: build an anonymous summary, show it, and open a pre-filled GitHub issue.
+    Contains token counts only. Never prompts, code, file names, keys or paths."""
+    import urllib.parse
+    import webbrowser
+    try:
+        rows = [json.loads(l) for l in open(log_path) if l.strip()]
+    except OSError:
+        sys.exit(f"No log found at {log_path}. Run the meter and use your tool first.")
+    rows = [r for r in rows if r.get("input_total", 0) > 5000]
+    sessions = [s for s in _sessions(rows) if len(s) >= 5]
+    if not sessions:
+        sys.exit("Not enough data yet. Share after at least one session of 5+ steps.")
+    steps = [r for s in sessions for r in s]
+    tot = sum(r["input_total"] for r in steps)
+    cr = sum(r["cache_read"] for r in steps)
+    cw = sum(r.get("cache_write", 0) for r in steps)
+    billed = (tot - cr - cw) + 1.25 * cw + 0.1 * cr
+    providers = sorted({str(r.get("provider", "?")) for r in steps})
+    models = sorted({str(r.get("model", "?")) for r in steps})
+    avg = lambda xs: round(sum(xs) / len(xs))
+    summary = {
+        "loop_meter": VERSION,
+        "os": platform.system(),
+        "providers": providers,
+        "models": models,
+        "sessions": len(sessions),
+        "steps": len(steps),
+        "avg_steps_per_session": avg([len(s) for s in sessions]),
+        "avg_starting_context": avg([max(r["input_total"] for r in s[:3]) for s in sessions]),
+        "avg_peak_context": avg([max(r["input_total"] for r in s) for s in sessions]),
+        "cache_hit_pct": round(100 * cr / tot, 1),
+        "reread_share_of_input_bill_pct": round(100 * 0.1 * cr / billed, 1),
+    }
+    text = json.dumps(summary, indent=2)
+    print("This is everything that would be shared (token counts only):\n")
+    print(text)
+    answer = input("\nOpen a pre-filled GitHub issue to share it publicly? [y/N] ").strip().lower()
+    if answer != "y":
+        print("Nothing shared.")
+        return
+    body = ("Anonymous Loop Meter stats. Shared with `python3 loop_meter.py share`.\n\n"
+            "Tool I used (optional, e.g. Claude Code, Codex): \n\n```json\n" + text + "\n```\n")
+    url = (ISSUES_URL.rstrip("/") + "/new?" + urllib.parse.urlencode(
+        {"title": f"[stats] {', '.join(providers)}: {len(steps)} steps", "body": body}))
+    webbrowser.open(url)
+    print("Opened your browser. Review the issue, then click Submit to share. Thank you!")
 
 
 def make_chart(log_path, out_path="loop_tax_chart.png"):
@@ -398,9 +462,9 @@ def make_chart(log_path, out_path="loop_tax_chart.png"):
 def main():
     p = argparse.ArgumentParser(
         description="Measure the Loop Tax of AI coding agents.",
-        epilog="commands: proxy (default, API keys) | intercept (logins) | setup | chart | report")
+        epilog="commands: proxy (default, API keys) | intercept (logins) | setup | chart | share | report")
     p.add_argument("command", nargs="?", default="proxy",
-                   choices=["proxy", "intercept", "setup", "chart", "report"])
+                   choices=["proxy", "intercept", "setup", "chart", "share", "report"])
     p.add_argument("--port", type=int, help="default 8787, or 8080 for intercept")
     p.add_argument("--log", default="loop_meter.jsonl", help="where to save step logs")
     p.add_argument("--default", default="anthropic",
@@ -414,6 +478,8 @@ def main():
 
     if args.command == "setup":
         return setup_guide(args.port or 8787)
+    if args.command == "share":
+        return make_share(args.log)
     if args.command == "chart":
         return make_chart(args.log)
     if args.command == "report":
