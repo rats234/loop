@@ -16,7 +16,25 @@ In our first tests (3 Claude Code sessions, 48 steps, Sonnet 5.5):
 
 These are small tests on one tool. Run it on your own work and see what you get.
 
-## Quick start
+## Install (one line, macOS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rats234/loop/main/install.sh | sh
+```
+
+That's it. Loop runs in the background (and starts when you log in), and Claude Code is connected automatically. Keep using Claude Code as normal.
+
+```bash
+loop status   # is it running, and what it measured today and this week
+loop chart    # chart your sessions
+loop off      # undo everything: stops Loop and puts Claude Code back exactly as it was
+```
+
+What the installer does: puts everything in `~/.loop` (with its own private Python environment), adds the `loop` command, registers a background service, and adds two lines to the `env` block of `~/.claude/settings.json` (`ANTHROPIC_BASE_URL`, plus `ENABLE_TOOL_SEARCH=true` so MCP tool search stays on behind a proxy). It backs up your settings first, and `loop off` restores the original values. If you already use another gateway, it leaves Claude Code alone.
+
+Open Claude Code sessions keep their old settings, so restart them after installing.
+
+### Manual setup (any OS, other tools)
 
 ```bash
 git clone https://github.com/rats234/loop.git
