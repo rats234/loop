@@ -43,7 +43,13 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import Response, StreamingResponse
 
-VERSION = "0.2.1"
+try:                                                # dollar costs (optional)
+    from loop_prices import cost_of, total_cost
+except ImportError:
+    cost_of = lambda row: None
+    total_cost = lambda rows: ({"total": 0.0}, len(rows))
+
+VERSION = "0.3.0"
 DEBUG_LOG = "loop_meter_debug.jsonl"
 ISSUES_URL = "https://github.com/rats234/loop/issues"
 
@@ -137,9 +143,13 @@ def log_step(provider, model, body, raw_usage, started):
         "output": out,
         "seconds": round(time.time() - started, 1),
     }
+    cost = cost_of(row)
+    if cost:
+        row["cost_usd"] = round(cost["total"], 5)
     print(
         f"step {step:>3} | {provider:<9} | {str(model)[:20]:<20} | in {total:>8,} "
         f"| cache write {cw:>7,} | cache hit {row['cache_hit_pct']:>5}% | out {out:>6,}"
+        + (f" | ${cost['total']:.3f}" if cost else "")
     )
     with open(cfg.log, "a") as f:
         f.write(json.dumps(row) + "\n")
@@ -368,7 +378,7 @@ def make_share(log_path):
     tot = sum(r["input_total"] for r in steps)
     cr = sum(r["cache_read"] for r in steps)
     cw = sum(r.get("cache_write", 0) for r in steps)
-    billed = (tot - cr - cw) + 1.25 * cw + 0.1 * cr
+    money, unknown = total_cost(steps)
     providers = sorted({str(r.get("provider", "?")) for r in steps})
     models = sorted({str(r.get("model", "?")) for r in steps})
     avg = lambda xs: round(sum(xs) / len(xs))
@@ -383,7 +393,10 @@ def make_share(log_path):
         "avg_starting_context": avg([max(r["input_total"] for r in s[:3]) for s in sessions]),
         "avg_peak_context": avg([max(r["input_total"] for r in s) for s in sessions]),
         "cache_hit_pct": round(100 * cr / tot, 1),
-        "reread_share_of_input_bill_pct": round(100 * 0.1 * cr / billed, 1),
+        "est_cost_usd": round(money["total"], 2),
+        "reread_share_of_cost_pct": round(100 * money["reread"] / money["total"], 1) if money["total"] else None,
+        "output_share_of_cost_pct": round(100 * money["output"] / money["total"], 1) if money["total"] else None,
+        "steps_with_unknown_price": unknown,
     }
     text = json.dumps(summary, indent=2)
     print("This is everything that would be shared (token counts only):\n")
@@ -419,9 +432,7 @@ def make_chart(log_path, out_path="loop_tax_chart.png"):
     tot = sum(r["input_total"] for r in rows)
     cr = sum(r["cache_read"] for r in rows)
     cw = sum(r.get("cache_write", 0) for r in rows)
-    fresh = tot - cr - cw
-    billed = fresh + 1.25 * cw + 0.1 * cr
-    reread_share = 0.1 * cr / billed if billed else 0
+    money, unknown = total_cost(rows)
 
     x = list(range(1, len(rows) + 1))
     reread = [r["cache_read"] / 1000 for r in rows]
@@ -450,10 +461,13 @@ def make_chart(log_path, out_path="loop_tax_chart.png"):
     fig.text(0.08, 0.92, "The Loop Tax, measured", fontsize=20, weight="bold")
     fig.text(0.08, 0.86, f"{tot / 1e6:.2f}M input tokens over {len(rows)} steps. "
              f"{100 * cr / tot:.0f}% was re-sent context served from cache.", fontsize=13)
-    fig.text(0.08, 0.81, f"Even at the cache discount, re-reads were ~{100 * reread_share:.0f}% "
-             "of the input bill.", fontsize=13)
-    fig.text(0.08, 0.03, "Made with Loop Meter. Cost share assumes cache reads at 0.1x and "
-             "writes at 1.25x the input price; check your provider's rates.",
+    if money["total"]:
+        d = "\\$"                                   # a plain $ starts maths mode in matplotlib
+        fig.text(0.08, 0.81, f"Estimated cost {d}{money['total']:.2f}: writing code {d}{money['output']:.2f}, "
+                 f"saving to cache {d}{money['cache_write']:.2f}, re-reading {d}{money['reread']:.2f} "
+                 f"({100 * money['reread'] / money['total']:.0f}%).", fontsize=13)
+    fig.text(0.08, 0.03, "Made with Loop Meter. Costs are estimates from published list prices"
+             + (f"; {unknown} steps had no known price" if unknown else "") + ".",
              fontsize=8.5, color="#666666")
     fig.savefig(out_path)
     print(f"Saved {out_path}")

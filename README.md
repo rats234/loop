@@ -6,13 +6,13 @@ An AI agent doesn't answer once. It plans, edits, runs tests and tries again, an
 
 Loop Meter is a small local proxy that sits between your coding tool and the model API. It changes nothing and records the token counts for every step, so you can see where your money (or your plan's usage limit) is going.
 
-![The Loop Tax across three Claude Code sessions](docs/loop_tax_chart.png)
+![The Loop Tax across three Claude Code sessions](docs/loop_tax_chart.svg)
 
-In our first tests (3 Claude Code sessions, 48 steps, Sonnet 5.5):
+In our first tests (Claude Code, Sonnet 5.5, 7 sessions):
 
-- **93%** of input tokens were context re-sent from earlier steps.
-- Each session started at **36k to 70k tokens** before doing any work, and grew every step.
-- Even at the cache discount, re-reads were **about half the input bill**.
+- **93 to 95%** of input tokens were context re-sent from earlier steps.
+- Each session started at **36k to 70k tokens** before doing any work, and grew every step, up to about **125k**.
+- In dollars, at Anthropic's list prices: writing code (output) was **45 to 64%** of the cost, saving context to the cache **20 to 37%**, and re-reading old context **11 to 19%**. Prompt caching makes re-reading cheap; the bigger costs are cache writes (including rebuilds after you pause) and long sessions that never get cleared.
 
 These are small tests on one tool. Run it on your own work and see what you get.
 
@@ -25,12 +25,16 @@ curl -fsSL https://raw.githubusercontent.com/rats234/loop/main/install.sh | sh
 That's it. Loop runs in the background (and starts when you log in), and Claude Code is connected automatically. Keep using Claude Code as normal.
 
 ```bash
-loop status   # is it running, and what it measured today and this week
+loop status   # is it running, and what you spent today and this week, in dollars
+loop digest   # last week's summary with tips (also a Mac notification every Monday at 9:00)
+loop doctor   # check everything and fix what's broken
 loop chart    # chart your sessions
 loop off      # undo everything: stops Loop and puts Claude Code back exactly as it was
 ```
 
-What the installer does: puts everything in `~/.loop` (with its own private Python environment), adds the `loop` command, registers a background service, and adds two lines to the `env` block of `~/.claude/settings.json` (`ANTHROPIC_BASE_URL`, plus `ENABLE_TOOL_SEARCH=true` so MCP tool search stays on behind a proxy). It backs up your settings first, and `loop off` restores the original values. If you already use another gateway, it leaves Claude Code alone.
+**Built not to break Claude Code.** A watchdog checks every 2 minutes. If Loop ever stops and can't be restarted, Claude Code is switched back to Anthropic directly and you get a notification.
+
+What the installer does: puts everything in `~/.loop` (with its own private Python environment), adds the `loop` command, registers a background service plus the weekly summary and watchdog, and adds two lines to the `env` block of `~/.claude/settings.json` (`ANTHROPIC_BASE_URL`, plus `ENABLE_TOOL_SEARCH=true` so MCP tool search stays on behind a proxy). It backs up your settings first, and `loop off` restores the original values. If you already use another gateway, it leaves Claude Code alone.
 
 Open Claude Code sessions keep their old settings, so restart them after installing.
 
@@ -152,7 +156,7 @@ So Loop Meter measures and explains, and never edits your traffic. The savings t
 ## How the numbers are worked out
 
 - **Re-sent context**: the share of input tokens served from the provider's prompt cache.
-- **Share of the input bill**: assumes cache reads cost 0.1x the normal input price and cache writes 1.25x. Rates differ by provider and change over time, so check your own.
+- **Dollars**: estimates from Anthropic's published list prices in [`loop_prices.py`](loop_prices.py) (checked December 2026). Discounts, subscriptions and price changes aren't reflected. Add or override prices in `~/.loop/prices.json`. Steps from models with unknown prices are counted in tokens but not in dollars.
 - Tiny side calls (under 5,000 tokens) are left out of charts.
 
 ## License

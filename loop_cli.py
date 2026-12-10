@@ -5,6 +5,8 @@ loop: one-command control for Loop Meter.
   loop on       start Loop in the background (also at login) and connect Claude Code
   loop off      stop Loop and put Claude Code back exactly as it was
   loop status   is it running, and what has it measured today
+  loop digest   last week's summary with tips (also sent as a Mac notification every Monday)
+  loop doctor   check everything and fix what's broken
   loop chart    make a chart of your sessions
   loop share    share anonymous stats (opt-in)
   loop report   create a bug report
@@ -24,6 +26,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path.home() / ".loop"))
+try:
+    from loop_prices import total_cost, cost_of
+except ImportError:
+    total_cost = lambda rows: ({"total": 0.0, "reread": 0.0, "output": 0.0, "cache_write": 0.0,
+                                "new_input": 0.0}, len(rows))
+    cost_of = lambda row: None
+
 HOME = Path.home()
 LOOP_DIR = HOME / ".loop"
 PYTHON = LOOP_DIR / "venv" / "bin" / "python"
@@ -31,7 +41,17 @@ METER = LOOP_DIR / "loop_meter.py"
 LOG = LOOP_DIR / "loop_meter.jsonl"
 STATE = LOOP_DIR / "state.json"
 LABEL = "com.loopmeter.meter"
-PLIST = HOME / "Library" / "LaunchAgents" / f"{LABEL}.plist"
+AGENTS = HOME / "Library" / "LaunchAgents"
+PLIST = AGENTS / f"{LABEL}.plist"
+LOOP_CMD = LOOP_DIR / "loop"
+# helper jobs: weekly digest (Monday 9:00) and a watchdog every 2 minutes
+HELPERS = {
+    "com.loopmeter.digest": {"args": ["digest", "--notify"],
+                             "when": "<key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer>"
+                                     "<key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>"},
+    "com.loopmeter.watchdog": {"args": ["watchdog"],
+                               "when": "<key>StartInterval</key><integer>120</integer>"},
+}
 CLAUDE_SETTINGS = HOME / ".claude" / "settings.json"
 PORT = 8787
 BASE_URL = f"http://127.0.0.1:{PORT}/anthropic"
@@ -105,6 +125,49 @@ def write_plist():
 """
     PLIST.parent.mkdir(parents=True, exist_ok=True)
     PLIST.write_text(plist)
+
+
+def write_helper(label, spec):
+    args = "".join(f"<string>{a}</string>" for a in [str(LOOP_CMD)] + spec["args"])
+    (AGENTS / f"{label}.plist").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>{label}</string>
+  <key>ProgramArguments</key><array>{args}</array>
+  {spec["when"]}
+  <key>StandardOutPath</key><string>{LOOP_DIR / (label + ".out")}</string>
+  <key>StandardErrorPath</key><string>{LOOP_DIR / (label + ".out")}</string>
+</dict>
+</plist>
+""")
+
+
+def start_helpers():
+    domain = f"gui/{os.getuid()}"
+    AGENTS.mkdir(parents=True, exist_ok=True)
+    for label, spec in HELPERS.items():
+        launchctl("bootout", f"{domain}/{label}")
+        write_helper(label, spec)
+        if launchctl("bootstrap", domain, str(AGENTS / f"{label}.plist")).returncode != 0:
+            launchctl("load", "-w", str(AGENTS / f"{label}.plist"))
+
+
+def stop_helpers():
+    for label in HELPERS:
+        launchctl("bootout", f"gui/{os.getuid()}/{label}")
+        p = AGENTS / f"{label}.plist"
+        if p.exists():
+            p.unlink()
+
+
+def notify(title, text):
+    """Mac notification. Quietly does nothing elsewhere."""
+    if platform.system() != "Darwin":
+        return
+    esc = lambda t: t.replace("\\", "\\\\").replace('"', '\\"')
+    subprocess.run(["osascript", "-e", f'display notification "{esc(text)}" with title "{esc(title)}"'],
+                   capture_output=True)
 
 
 def start_service():
@@ -219,6 +282,8 @@ def cmd_on():
         stop_service()
         sys.exit("Loop didn't start, so I changed nothing in Claude Code.\n" + tail)
     say("  ✓ running, and it will start automatically when you log in")
+    start_helpers()
+    say("  ✓ weekly summary every Monday at 9:00, and a watchdog that keeps Claude Code working")
     if connect_claude():
         say("  ✓ Claude Code connected (new sessions are measured; restart open ones)")
     say("\nThat's it. Use Claude Code as normal. Check in any time with:  loop status")
@@ -229,6 +294,7 @@ def cmd_off():
     disconnect_claude()
     say("  ✓ Claude Code put back as it was")
     if platform.system() == "Darwin":
+        stop_helpers()
         stop_service()
     say("  ✓ Loop stopped and removed from login items")
     say(f"Your measurements are kept in {LOOP_DIR}. Turn it back on with:  loop on")
@@ -268,12 +334,129 @@ def cmd_status():
             say(f"\n{label}: nothing measured")
             continue
         tot, cr, out = summarise(sel)
-        say(f"\n{label}: {len(sel)} steps | {tot / 1e6:.2f}M input tokens "
-            f"({100 * cr / tot:.0f}% re-read from cache) | {out / 1000:.0f}k output tokens "
-            f"| peak context {max(r['input_total'] for r in sel) / 1000:.0f}k")
+        money, unknown = total_cost(sel)
+        say(f"\n{label}: about ${money['total']:.2f} over {len(sel)} steps"
+            + (f" ({unknown} steps with unknown prices not counted)" if unknown else ""))
+        if money["total"]:
+            say(f"  writing code (output) ${money['output']:.2f} | re-reading history ${money['reread']:.2f} "
+                f"| saving history to cache ${money['cache_write']:.2f}")
+        say(f"  {tot / 1e6:.2f}M input tokens, {100 * cr / tot:.0f}% re-read from cache, "
+            f"peak context {max(r['input_total'] for r in sel) / 1000:.0f}k")
     last = rows[-1].get("ts")
     if last:
         say(f"\nLast step: {datetime.fromtimestamp(last).strftime('%a %H:%M')}")
+
+
+def load_rows():
+    try:
+        rows = [json.loads(l) for l in open(LOG) if l.strip()]
+    except OSError:
+        return []
+    return [r for r in rows if r.get("input_total", 0) > 5000]
+
+
+def sessions_of(rows):
+    out = []
+    for r in rows:
+        prev = out[-1][-1] if out else None
+        if prev is None or r.get("step", 0) <= prev.get("step", 0) or \
+                (r.get("ts") and prev.get("ts") and r["ts"] - prev["ts"] > 900):
+            out.append([r])
+        else:
+            out[-1].append(r)
+    return out
+
+
+def tips_for(rows):
+    """Plain-language tips from last week's data, most valuable first."""
+    tips = []
+    sess = sessions_of(rows)
+    long_ones = [s for s in sess if max(r["input_total"] for r in s) > 100_000]
+    if long_ones:
+        tips.append((sum((total_cost(s)[0]["reread"]) for s in long_ones),
+                     f"{len(long_ones)} session{'s' if len(long_ones) != 1 else ''} grew past 100k tokens. Type /clear when you switch "
+                     "tasks so the next one starts small."))
+    # cold cache: a big cache write after a pause of 5+ minutes
+    cold = [b for a, b in zip(rows, rows[1:]) if a.get("ts") and b.get("ts")
+            and b["ts"] - a["ts"] > 300 and b.get("cache_write", 0) > 15_000]
+    if cold:
+        tips.append((sum((cost_of(r) or {}).get("cache_write", 0) for r in cold),
+                     f"{'Once' if len(cold) == 1 else str(len(cold)) + ' times'} you came back after a pause and the cache had expired. "
+                     "Finishing a step before a break avoids paying to rebuild it."))
+    starts = [max(r["input_total"] for r in s[:3]) for s in sess if len(s) >= 3]
+    if starts and sum(starts) / len(starts) > 40_000:
+        tips.append((0, f"Sessions start at about {sum(starts) / len(starts) / 1000:.0f}k tokens before any "
+                        "work. Unused MCP servers and long CLAUDE.md files add to every step."))
+    return [t for _, t in sorted(tips, key=lambda x: -x[0])]
+
+
+def cmd_digest(notify_too=False):
+    week = [r for r in load_rows() if r.get("ts", 0) >= time.time() - 7 * 86400]
+    if not week:
+        say("No Claude Code activity measured in the last 7 days.")
+        return
+    money, unknown = total_cost(week)
+    sess = sessions_of(week)
+    head = f"Last 7 days: about ${money['total']:.2f} across {len(sess)} sessions"
+    say(head)
+    if money["total"]:
+        say(f"  ${money['output']:.2f} writing code, ${money['reread']:.2f} re-reading history "
+            f"({100 * money['reread'] / money['total']:.0f}%), ${money['cache_write']:.2f} saving to cache")
+    tips = tips_for(week)
+    for t in tips:
+        say(f"  Tip: {t}")
+    if notify_too:
+        notify("Loop: your week in AI coding",
+               f"{head}. " + (tips[0] if tips else "No easy savings spotted. Nice."))
+
+
+def doctor_checks():
+    """Return a list of (ok, message, fix_name)."""
+    out = []
+    out.append((PYTHON.exists() and METER.exists(), "Loop files installed in ~/.loop", "reinstall"))
+    loaded = service_loaded() if platform.system() == "Darwin" else True
+    out.append((loaded, "Background service registered", "restart"))
+    out.append((port_open(), "Loop answering on port 8787", "restart"))
+    connected = claude_connected()
+    out.append((connected, "Claude Code sends its traffic through Loop", "connect"))
+    return out
+
+
+def cmd_doctor():
+    checks = doctor_checks()
+    for ok, msg, _ in checks:
+        say(f"  {'✓' if ok else '✗'} {msg}")
+    failed = [fix for ok, _, fix in checks if not ok]
+    if not failed:
+        say("\nEverything looks good.")
+        return
+    if "reinstall" in failed:
+        say(f"\nFix: reinstall with  curl -fsSL {INSTALL_URL} | sh")
+        return
+    if "restart" in failed:
+        say("\nRestarting Loop...")
+        if start_service():
+            say("  ✓ Loop is running again")
+        else:
+            say("  ✗ Loop won't start. Putting Claude Code back so it keeps working.")
+            disconnect_claude()
+            say("  ✓ Claude Code now talks to Anthropic directly. Run 'loop on' to try again later.")
+            return
+    if "connect" in failed and connect_claude():
+        say("  ✓ Claude Code connected")
+
+
+def cmd_watchdog():
+    """Runs every 2 minutes. If Loop is down while Claude Code depends on it, try to bring it
+    back; if that fails, put Claude Code back so it keeps working, and say so."""
+    if not claude_connected() or port_open():
+        return
+    if start_service():
+        return
+    disconnect_claude()
+    notify("Loop stopped working",
+           "Claude Code has been switched back to Anthropic directly so it keeps working. "
+           "Run 'loop doctor' to see what happened.")
 
 
 def passthrough(command):
@@ -295,6 +478,12 @@ def main():
         cmd_off()
     elif cmd == "status":
         cmd_status()
+    elif cmd == "digest":
+        cmd_digest(notify_too="--notify" in sys.argv)
+    elif cmd == "doctor":
+        cmd_doctor()
+    elif cmd == "watchdog":
+        cmd_watchdog()
     elif cmd in ("chart", "share", "report", "setup"):
         passthrough(cmd)
     elif cmd == "update":
@@ -305,4 +494,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BrokenPipeError:              # output piped into head/less and closed early
+        sys.stderr.close()
