@@ -21,7 +21,7 @@ command -v curl >/dev/null 2>&1 || fail "curl is needed."
 
 mkdir -p "$DIR" "$BIN"
 
-for f in loop_meter.py loop_meter_intercept.py loop_cli.py; do
+for f in loop_meter.py loop_meter_intercept.py loop_cli.py loop_prices.py; do
   curl -fsSL "$REPO_RAW/$f" -o "$DIR/$f.new" || fail "couldn't download $f"
   mv "$DIR/$f.new" "$DIR/$f"
 done

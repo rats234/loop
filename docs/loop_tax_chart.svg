@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 470" font-family="Helvetica,Arial,sans-serif">
+<rect width="860" height="470" fill="#fff"/>
+<text x="20" y="34" font-size="24" font-weight="bold" fill="#191919">The Loop Tax: three Claude Code sessions, measured</text>
+<text x="20" y="62" font-size="15" fill="#191919">3.07M input tokens over 48 steps, 93% of them re-sent context served from cache.</text>
+<text x="20" y="86" font-size="15" fill="#191919">Estimated cost $1.53: writing code $0.69, saving to cache $0.55, re-reading $0.28.</text>
+<rect x="440" y="104" width="14" height="10" fill="#f47230"/><text x="460" y="114" font-size="12" fill="#191919">Re-read from cache (discounted)</text>
+<rect x="650" y="104" width="14" height="10" fill="#257de0"/><text x="670" y="114" font-size="12" fill="#191919">Full price: new or cache miss</text>
+<line x1="60" y1="400" x2="840" y2="400" stroke="#eee"/><text x="54" y="404" font-size="11" fill="#666" text-anchor="end">0</text>
+<line x1="60" y1="358" x2="840" y2="358" stroke="#eee"/><text x="54" y="362" font-size="11" fill="#666" text-anchor="end">20</text>
+<line x1="60" y1="317" x2="840" y2="317" stroke="#eee"/><text x="54" y="321" font-size="11" fill="#666" text-anchor="end">40</text>
+<line x1="60" y1="275" x2="840" y2="275" stroke="#eee"/><text x="54" y="279" font-size="11" fill="#666" text-anchor="end">60</text>
+<line x1="60" y1="233" x2="840" y2="233" stroke="#eee"/><text x="54" y="237" font-size="11" fill="#666" text-anchor="end">80</text>
+<line x1="60" y1="192" x2="840" y2="192" stroke="#eee"/><text x="54" y="196" font-size="11" fill="#666" text-anchor="end">100</text>
+<line x1="60" y1="150" x2="840" y2="150" stroke="#eee"/><text x="54" y="154" font-size="11" fill="#666" text-anchor="end">120</text>
+<text x="16" y="275" font-size="11" fill="#666" text-anchor="middle" transform="rotate(-90 16 275)">Input tokens per step (thousands)</text>
+<text x="68" y="134" font-size="12" fill="#191919">Session 1: PDF editor</text><text x="68" y="148" font-size="11" fill="#666">70k to 108k tokens/step</text>
+<rect x="68" y="278" width="10" height="122" fill="#f47230"/>
+<rect x="68" y="255" width="10" height="23" fill="#257de0"/>
+<rect x="82" y="255" width="10" height="145" fill="#f47230"/>
+<rect x="82" y="252" width="10" height="2" fill="#257de0"/>
+<rect x="96" y="253" width="10" height="147" fill="#f47230"/>
+<rect x="110" y="253" width="10" height="147" fill="#f47230"/>
+<rect x="124" y="252" width="10" height="148" fill="#f47230"/>
+<rect x="138" y="252" width="10" height="148" fill="#f47230"/>
+<rect x="152" y="252" width="10" height="148" fill="#f47230"/>
+<rect x="166" y="252" width="10" height="148" fill="#f47230"/>
+<rect x="166" y="245" width="10" height="6" fill="#257de0"/>
+<rect x="180" y="245" width="10" height="155" fill="#f47230"/>
+<rect x="180" y="211" width="10" height="34" fill="#257de0"/>
+<rect x="194" y="211" width="10" height="189" fill="#f47230"/>
+<rect x="194" y="208" width="10" height="3" fill="#257de0"/>
+<rect x="208" y="208" width="10" height="192" fill="#f47230"/>
+<rect x="208" y="207" width="10" height="1" fill="#257de0"/>
+<rect x="222" y="207" width="10" height="193" fill="#f47230"/>
+<rect x="222" y="188" width="10" height="19" fill="#257de0"/>
+<rect x="236" y="188" width="10" height="212" fill="#f47230"/>
+<rect x="236" y="177" width="10" height="11" fill="#257de0"/>
+<rect x="250" y="177" width="10" height="223" fill="#f47230"/>
+<rect x="250" y="175" width="10" height="2" fill="#257de0"/>
+<text x="290" y="134" font-size="12" fill="#191919">Session 2: Snake game</text><text x="290" y="148" font-size="11" fill="#666">36k to 59k tokens/step</text>
+<rect x="290" y="400" width="10" height="0" fill="#f47230"/>
+<rect x="290" y="326" width="10" height="74" fill="#257de0"/>
+<rect x="304" y="326" width="10" height="74" fill="#f47230"/>
+<rect x="304" y="320" width="10" height="6" fill="#257de0"/>
+<rect x="318" y="320" width="10" height="80" fill="#f47230"/>
+<rect x="318" y="319" width="10" height="1" fill="#257de0"/>
+<rect x="332" y="354" width="10" height="46" fill="#f47230"/>
+<rect x="332" y="307" width="10" height="47" fill="#257de0"/>
+<rect x="346" y="307" width="10" height="93" fill="#f47230"/>
+<rect x="346" y="301" width="10" height="5" fill="#257de0"/>
+<rect x="360" y="301" width="10" height="99" fill="#f47230"/>
+<rect x="360" y="300" width="10" height="2" fill="#257de0"/>
+<rect x="374" y="300" width="10" height="100" fill="#f47230"/>
+<rect x="374" y="298" width="10" height="2" fill="#257de0"/>
+<rect x="388" y="298" width="10" height="102" fill="#f47230"/>
+<rect x="388" y="294" width="10" height="4" fill="#257de0"/>
+<rect x="402" y="294" width="10" height="106" fill="#f47230"/>
+<rect x="402" y="293" width="10" height="2" fill="#257de0"/>
+<rect x="416" y="293" width="10" height="107" fill="#f47230"/>
+<rect x="430" y="293" width="10" height="107" fill="#f47230"/>
+<rect x="430" y="281" width="10" height="12" fill="#257de0"/>
+<rect x="444" y="281" width="10" height="119" fill="#f47230"/>
+<rect x="444" y="280" width="10" height="1" fill="#257de0"/>
+<rect x="458" y="280" width="10" height="120" fill="#f47230"/>
+<rect x="458" y="278" width="10" height="2" fill="#257de0"/>
+<text x="498" y="134" font-size="12" fill="#191919">Session 3: Notes API</text><text x="498" y="148" font-size="11" fill="#666">37k to 82k tokens/step</text>
+<rect x="498" y="400" width="10" height="0" fill="#f47230"/>
+<rect x="498" y="323" width="10" height="77" fill="#257de0"/>
+<rect x="512" y="353" width="10" height="47" fill="#f47230"/>
+<rect x="512" y="322" width="10" height="31" fill="#257de0"/>
+<rect x="526" y="322" width="10" height="78" fill="#f47230"/>
+<rect x="526" y="321" width="10" height="1" fill="#257de0"/>
+<rect x="540" y="321" width="10" height="79" fill="#f47230"/>
+<rect x="540" y="292" width="10" height="29" fill="#257de0"/>
+<rect x="554" y="292" width="10" height="108" fill="#f47230"/>
+<rect x="568" y="292" width="10" height="108" fill="#f47230"/>
+<rect x="568" y="290" width="10" height="2" fill="#257de0"/>
+<rect x="582" y="290" width="10" height="110" fill="#f47230"/>
+<rect x="582" y="289" width="10" height="1" fill="#257de0"/>
+<rect x="596" y="289" width="10" height="111" fill="#f47230"/>
+<rect x="596" y="288" width="10" height="1" fill="#257de0"/>
+<rect x="610" y="288" width="10" height="112" fill="#f47230"/>
+<rect x="610" y="283" width="10" height="5" fill="#257de0"/>
+<rect x="624" y="283" width="10" height="117" fill="#f47230"/>
+<rect x="624" y="279" width="10" height="4" fill="#257de0"/>
+<rect x="638" y="279" width="10" height="121" fill="#f47230"/>
+<rect x="638" y="274" width="10" height="5" fill="#257de0"/>
+<rect x="652" y="274" width="10" height="126" fill="#f47230"/>
+<rect x="652" y="268" width="10" height="6" fill="#257de0"/>
+<rect x="666" y="268" width="10" height="132" fill="#f47230"/>
+<rect x="666" y="263" width="10" height="5" fill="#257de0"/>
+<rect x="680" y="263" width="10" height="137" fill="#f47230"/>
+<rect x="680" y="255" width="10" height="8" fill="#257de0"/>
+<rect x="694" y="255" width="10" height="145" fill="#f47230"/>
+<rect x="694" y="254" width="10" height="1" fill="#257de0"/>
+<rect x="708" y="254" width="10" height="146" fill="#f47230"/>
+<rect x="708" y="253" width="10" height="1" fill="#257de0"/>
+<rect x="722" y="253" width="10" height="147" fill="#f47230"/>
+<rect x="722" y="252" width="10" height="1" fill="#257de0"/>
+<rect x="736" y="252" width="10" height="148" fill="#f47230"/>
+<rect x="736" y="242" width="10" height="10" fill="#257de0"/>
+<rect x="750" y="242" width="10" height="158" fill="#f47230"/>
+<rect x="750" y="233" width="10" height="9" fill="#257de0"/>
+<rect x="764" y="233" width="10" height="167" fill="#f47230"/>
+<rect x="764" y="232" width="10" height="1" fill="#257de0"/>
+<rect x="778" y="232" width="10" height="168" fill="#f47230"/>
+<rect x="778" y="230" width="10" height="2" fill="#257de0"/>
+<line x1="60" y1="400" x2="840" y2="400" stroke="#ccc"/>
+<text x="460" y="420" font-size="11" fill="#666" text-anchor="middle">Agent steps, left to right</text>
+<text x="20" y="456" font-size="10" fill="#666">Measured with Loop Meter on Claude Code (Sonnet 5.5). Small side calls excluded. Costs use Anthropic list prices checked Dec 2026.</text>
+</svg>
