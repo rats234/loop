@@ -12,7 +12,8 @@ loop: one-command control for Loop Meter.
   loop report   create a bug report
   loop update   get the latest version
 
-Installed by install.sh into ~/.loop. macOS for now.
+Installed by install.sh into ~/.loop. Runs as a background service on macOS (launchd)
+and on Linux (systemd user services).
 """
 
 import json
@@ -94,7 +95,7 @@ def launchctl(*args):
     return subprocess.run(["launchctl", *args], capture_output=True, text=True)
 
 
-def service_loaded():
+def _service_loaded_mac():
     return launchctl("print", f"gui/{os.getuid()}/{LABEL}").returncode == 0
 
 
@@ -143,7 +144,7 @@ def write_helper(label, spec):
 """)
 
 
-def start_helpers():
+def _start_helpers_mac():
     domain = f"gui/{os.getuid()}"
     AGENTS.mkdir(parents=True, exist_ok=True)
     for label, spec in HELPERS.items():
@@ -153,7 +154,7 @@ def start_helpers():
             launchctl("load", "-w", str(AGENTS / f"{label}.plist"))
 
 
-def stop_helpers():
+def _stop_helpers_mac():
     for label in HELPERS:
         launchctl("bootout", f"gui/{os.getuid()}/{label}")
         p = AGENTS / f"{label}.plist"
@@ -161,18 +162,15 @@ def stop_helpers():
             p.unlink()
 
 
-def notify(title, text):
-    """Mac notification. Quietly does nothing elsewhere."""
-    if platform.system() != "Darwin":
-        return
+def _notify_mac(title, text):
     esc = lambda t: t.replace("\\", "\\\\").replace('"', '\\"')
     subprocess.run(["osascript", "-e", f'display notification "{esc(text)}" with title "{esc(title)}"'],
                    capture_output=True)
 
 
-def start_service():
+def _start_service_mac():
     domain = f"gui/{os.getuid()}"
-    if service_loaded():
+    if _service_loaded_mac():
         launchctl("bootout", f"{domain}/{LABEL}")
         time.sleep(1)
     write_plist()
@@ -186,8 +184,8 @@ def start_service():
     return False
 
 
-def stop_service():
-    if service_loaded():
+def _stop_service_mac():
+    if _service_loaded_mac():
         launchctl("bootout", f"gui/{os.getuid()}/{LABEL}")
     if PLIST.exists():
         PLIST.unlink()
@@ -195,6 +193,149 @@ def stop_service():
         if not port_open():
             break
         time.sleep(0.25)
+
+
+# ---------- Linux: systemd user services ----------
+
+UNITS = HOME / ".config" / "systemd" / "user"
+LINUX_UNITS = {
+    "loop-meter.service": f"""[Unit]
+Description=Loop Meter (measures the Loop Tax of AI coding agents)
+
+[Service]
+ExecStart={PYTHON} {METER} --port {PORT} --log {LOG}
+WorkingDirectory={LOOP_DIR}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+""",
+    "loop-watchdog.service": f"""[Unit]
+Description=Loop Meter watchdog
+
+[Service]
+Type=oneshot
+ExecStart={LOOP_CMD} watchdog
+""",
+    "loop-watchdog.timer": """[Unit]
+Description=Run the Loop Meter watchdog every 2 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target
+""",
+    "loop-digest.service": f"""[Unit]
+Description=Loop Meter weekly digest
+
+[Service]
+Type=oneshot
+ExecStart={LOOP_CMD} digest --notify
+""",
+    "loop-digest.timer": """[Unit]
+Description=Loop Meter weekly digest, Mondays at 9:00
+
+[Timer]
+OnCalendar=Mon *-*-* 09:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+""",
+}
+
+
+def systemctl(*args):
+    return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
+
+
+def _service_loaded_linux():
+    return systemctl("is-enabled", "loop-meter.service").returncode == 0
+
+
+def _start_service_linux():
+    UNITS.mkdir(parents=True, exist_ok=True)
+    (UNITS / "loop-meter.service").write_text(LINUX_UNITS["loop-meter.service"])
+    systemctl("daemon-reload")
+    systemctl("enable", "loop-meter.service")
+    systemctl("restart", "loop-meter.service")
+    for _ in range(40):
+        if port_open():
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def _stop_service_linux():
+    systemctl("disable", "--now", "loop-meter.service")
+    unit = UNITS / "loop-meter.service"
+    if unit.exists():
+        unit.unlink()
+    systemctl("daemon-reload")
+    for _ in range(40):
+        if not port_open():
+            break
+        time.sleep(0.25)
+
+
+def _start_helpers_linux():
+    UNITS.mkdir(parents=True, exist_ok=True)
+    for name, text in LINUX_UNITS.items():
+        if name != "loop-meter.service":
+            (UNITS / name).write_text(text)
+    systemctl("daemon-reload")
+    systemctl("enable", "--now", "loop-watchdog.timer", "loop-digest.timer")
+
+
+def _stop_helpers_linux():
+    systemctl("disable", "--now", "loop-watchdog.timer", "loop-digest.timer")
+    for name in LINUX_UNITS:
+        if name != "loop-meter.service" and (UNITS / name).exists():
+            (UNITS / name).unlink()
+    systemctl("daemon-reload")
+
+
+def _notify_linux(title, text):
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", title, text], capture_output=True)
+
+
+# ---------- pick the right implementation for this computer ----------
+
+IS_MAC = platform.system() == "Darwin"
+IS_LINUX = platform.system() == "Linux"
+SUPPORTED = IS_MAC or (IS_LINUX and shutil.which("systemctl") is not None)
+
+
+def service_loaded():
+    return _service_loaded_mac() if IS_MAC else _service_loaded_linux() if SUPPORTED else False
+
+
+def start_service():
+    return _start_service_mac() if IS_MAC else _start_service_linux()
+
+
+def stop_service():
+    return _stop_service_mac() if IS_MAC else _stop_service_linux()
+
+
+def start_helpers():
+    return _start_helpers_mac() if IS_MAC else _start_helpers_linux()
+
+
+def stop_helpers():
+    return _stop_helpers_mac() if IS_MAC else _stop_helpers_linux()
+
+
+def notify(title, text):
+    """Desktop notification. Quietly does nothing where it isn't available."""
+    if IS_MAC:
+        _notify_mac(title, text)
+    elif IS_LINUX:
+        _notify_linux(title, text)
 
 
 # ---------- Claude Code settings ----------
@@ -268,9 +409,9 @@ def claude_connected():
 # ---------- commands ----------
 
 def cmd_on():
-    if platform.system() != "Darwin":
-        sys.exit("loop on runs Loop as a background service on macOS. On other systems, run:\n"
-                 f"  {PYTHON} {METER}   and set ANTHROPIC_BASE_URL={BASE_URL}")
+    if not SUPPORTED:
+        sys.exit("loop on runs Loop as a background service on macOS and on Linux with systemd.\n"
+                 f"Here, run it by hand:  {PYTHON} {METER}   and set ANTHROPIC_BASE_URL={BASE_URL}")
     if not METER.exists() or not PYTHON.exists():
         sys.exit(f"Loop isn't installed properly. Reinstall with:\n  curl -fsSL {INSTALL_URL} | sh")
     if port_open() and not service_loaded():
@@ -293,7 +434,7 @@ def cmd_on():
 def cmd_off():
     disconnect_claude()
     say("  ✓ Claude Code put back as it was")
-    if platform.system() == "Darwin":
+    if SUPPORTED:
         stop_helpers()
         stop_service()
     say("  ✓ Loop stopped and removed from login items")
@@ -309,7 +450,7 @@ def summarise(rows):
 
 def cmd_status():
     running = port_open()
-    loaded = service_loaded() if platform.system() == "Darwin" else False
+    loaded = service_loaded()
     say(f"Loop:         {'running' if running else 'NOT running'}"
         f"{'' if loaded or not running else ' (started by hand, not as a service)'}")
     say(f"Claude Code:  {'connected' if claude_connected() else 'not connected'}")
@@ -414,7 +555,7 @@ def doctor_checks():
     """Return a list of (ok, message, fix_name)."""
     out = []
     out.append((PYTHON.exists() and METER.exists(), "Loop files installed in ~/.loop", "reinstall"))
-    loaded = service_loaded() if platform.system() == "Darwin" else True
+    loaded = service_loaded() if SUPPORTED else True
     out.append((loaded, "Background service registered", "restart"))
     out.append((port_open(), "Loop answering on port 8787", "restart"))
     connected = claude_connected()
