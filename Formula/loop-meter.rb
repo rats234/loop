@@ -2,8 +2,8 @@ class LoopMeter < Formula
   desc "See how much your AI coding agent spends re-reading its own history"
   homepage "https://github.com/rats234/loop"
   url "https://github.com/rats234/loop.git",
-      revision: "b6ef2d2723fb5d7b3b67c479f6a116f9cd69c5af"
-  version "0.3.0"
+      revision: "e6683b6692c59b2784ff7cdc42db67c59e16a9fa"
+  version "0.4.0"
   license "MIT"
   head "https://github.com/rats234/loop.git", branch: "main"
 
