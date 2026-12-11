@@ -22,7 +22,11 @@ command -v curl >/dev/null 2>&1 || fail "curl is needed."
 mkdir -p "$DIR" "$BIN"
 
 for f in loop_meter.py loop_meter_intercept.py loop_cli.py loop_prices.py; do
-  curl -fsSL "$REPO_RAW/$f" -o "$DIR/$f.new" || fail "couldn't download $f"
+  if [ -n "$LOOP_SRC" ]; then                     # installing from local files (e.g. Homebrew)
+    cp "$LOOP_SRC/$f" "$DIR/$f.new" || fail "couldn't copy $f"
+  else
+    curl -fsSL "$REPO_RAW/$f" -o "$DIR/$f.new" || fail "couldn't download $f"
+  fi
   mv "$DIR/$f.new" "$DIR/$f"
 done
 
@@ -38,6 +42,9 @@ cat > "$DIR/loop" <<EOF
 exec "$DIR/venv/bin/python" "$DIR/loop_cli.py" "\$@"
 EOF
 chmod +x "$DIR/loop"
+if [ -n "$LOOP_SRC" ]; then
+  exit 0                                          # Homebrew provides the `loop` command itself
+fi
 ln -sf "$DIR/loop" "$BIN/loop"
 
 # Make sure ~/.local/bin is on PATH for new terminal windows.
@@ -55,4 +62,4 @@ esac
 say ""
 "$DIR/loop" on
 say ""
-say "Open a new Terminal window to use the 'loop' command (or run: $DIR/loop status)."
+say "Open a new Terminal window to use the 'loop' command (or run: $DIR/loop status).";
