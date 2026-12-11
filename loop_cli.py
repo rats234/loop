@@ -8,6 +8,7 @@ loop: one-command control for Loop Meter.
   loop digest   last week's summary with tips (also sent as a Mac notification every Monday)
   loop doctor   check everything and fix what's broken
   loop chart    make a chart of your sessions
+  loop tools    find tools and MCP servers you pay for on every step but never use
   loop share    share anonymous stats (opt-in)
   loop report   create a bug report
   loop update   get the latest version
@@ -528,6 +529,24 @@ def tips_for(rows):
     if starts and sum(starts) / len(starts) > 40_000:
         tips.append((0, f"Sessions start at about {sum(starts) / len(starts) / 1000:.0f}k tokens before any "
                         "work. Unused MCP servers and long CLAUDE.md files add to every step."))
+    try:
+        with open(LOOP_DIR / "loop_tools.json") as f:
+            tools = json.load(f)
+        servers = {}
+        for name, e in tools.items():
+            if name.startswith("mcp__") and name.count("__") >= 2:
+                v = servers.setdefault(name.split("__")[1], [0, 0.0])
+                v[0] += e.get("uses", 0)
+                v[1] += e.get("cost_usd", 0)
+        idle = [(srv, cost) for srv, (uses, cost) in servers.items() if uses == 0 and cost > 0]
+        if idle:
+            many = len(idle) > 1
+            tips.append((sum(c for _, c in idle),
+                         f"MCP server{'s' if many else ''} {', '.join(s_ for s_, _ in idle)} "
+                         f"rode along on every step but {'were' if many else 'was'} never used. "
+                         f"Run 'loop tools' to see how to remove {'them' if many else 'it'}."))
+    except (OSError, ValueError):
+        pass
     return [t for _, t in sorted(tips, key=lambda x: -x[0])]
 
 
@@ -625,7 +644,7 @@ def main():
         cmd_doctor()
     elif cmd == "watchdog":
         cmd_watchdog()
-    elif cmd in ("chart", "share", "report", "setup"):
+    elif cmd in ("chart", "tools", "share", "report", "setup"):
         passthrough(cmd)
     elif cmd == "update":
         cmd_update()
