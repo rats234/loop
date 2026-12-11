@@ -37,6 +37,7 @@ loop status   # is it running, and what you spent today and this week, in dollar
 loop digest   # last week's summary with tips (also a Mac notification every Monday at 9:00)
 loop doctor   # check everything and fix what's broken
 loop chart    # chart your sessions
+loop tools    # find MCP servers and tools you pay for on every step but never use
 loop off      # undo everything: stops Loop and puts Claude Code back exactly as it was
 ```
 
@@ -75,6 +76,21 @@ When you're done, make your own chart:
 ```bash
 python3 loop_meter.py chart
 ```
+
+## Find tools you pay for but never use
+
+Every request carries the full definition of every tool your agent can use, including every tool of every MCP server you've connected, and they're re-sent on every step. `loop tools` (or `python3 loop_meter.py tools`) shows what each one costs and how often it's actually used:
+
+```
+MCP servers (you can remove these):
+  github                     2 tools  ~  2.0k tokens/request  used    0x in   120 requests  ~$0.02  <- never used
+  playwright                 1 tool   ~  0.6k tokens/request  used   12x in   120 requests  ~$0.01
+
+  Never-used servers cost about $0.02 so far. To remove one from Claude Code:
+    claude mcp remove github
+```
+
+Tools that load on demand (MCP tool search) aren't counted, since they don't ride along on every step. Tool names stay on your computer and are never included in `share`. Works with Claude Code and other tools that use Anthropic's API format.
 
 ## Share your numbers (optional)
 
@@ -134,7 +150,7 @@ export SSL_CERT_FILE=~/.mitmproxy/mitmproxy-ca-cert.pem         # most others
 ## Options
 
 ```
-python3 loop_meter.py [proxy | intercept | setup | chart | share | report] [options]
+python3 loop_meter.py [proxy | intercept | setup | chart | tools | share | report] [options]
 
   --port PORT          default 8787 (8080 for intercept)
   --log FILE           where to save step logs (default loop_meter.jsonl)
