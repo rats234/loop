@@ -49,7 +49,7 @@ except ImportError:
     cost_of = lambda row: None
     total_cost = lambda rows: ({"total": 0.0}, len(rows))
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 DEBUG_LOG = "loop_meter_debug.jsonl"
 ISSUES_URL = "https://github.com/rats234/loop/issues"
 
@@ -175,6 +175,129 @@ def shape_of(obj):
     return type(obj).__name__
 
 
+# ---------- unused-tools finder ----------
+#
+# Every request carries the full definition of every tool the agent can use, and those
+# definitions are re-sent (and paid for) on every step. This keeps a small local tally per
+# tool: how big its definition is, how many requests carried it, and how often it was used.
+# Tool names stay on this computer; `share` never includes them.
+
+def tools_file():
+    return os.path.join(os.path.dirname(os.path.abspath(cfg.log)), "loop_tools.json")
+
+
+def _load_tools():
+    try:
+        with open(tools_file()) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_tools(stats):
+    tmp = tools_file() + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(stats, f)
+    os.replace(tmp, tools_file())
+
+
+def tool_names_used(obj):
+    """Tool names the model called, from a reply body or one stream event (Anthropic format)."""
+    names = []
+    if not isinstance(obj, dict):
+        return names
+    block = obj.get("content_block") if obj.get("type") == "content_block_start" else None
+    if isinstance(block, dict) and block.get("type") == "tool_use":
+        names.append(block.get("name"))
+    for b in obj.get("content") or []:
+        if isinstance(b, dict) and b.get("type") == "tool_use":
+            names.append(b.get("name"))
+    return [n for n in names if n]
+
+
+def track_tools(body, used, model):
+    """Update the per-tool tally after one request."""
+    tools = body.get("tools")
+    if not isinstance(tools, list) or not tools:
+        return
+    try:
+        from loop_prices import prices_for
+        price = prices_for(model)
+    except ImportError:
+        price = None
+    read_price = price[2] if price else 0
+    stats = _load_tools()
+    now = round(time.time())
+    for t in tools:
+        if not isinstance(t, dict) or not t.get("name"):
+            continue
+        name = t["name"]
+        deferred = bool(t.get("defer_loading"))         # loaded only when searched for
+        tokens = 0 if deferred else len(json.dumps(t, ensure_ascii=False)) // 4
+        e = stats.setdefault(name, {"tokens": 0, "requests": 0, "uses": 0, "cost_usd": 0.0})
+        e["tokens"] = tokens
+        e["deferred"] = deferred
+        e["requests"] += 1
+        e["cost_usd"] = round(e["cost_usd"] + tokens * read_price / 1e6, 6)
+        e["last_seen"] = now
+    for name in used:
+        e = stats.setdefault(name, {"tokens": 0, "requests": 0, "uses": 0, "cost_usd": 0.0})
+        e["uses"] += 1
+        e["last_used"] = now
+    _save_tools(stats)
+
+
+def server_of(name):
+    """MCP tools are named mcp__<server>__<tool>."""
+    if name.startswith("mcp__"):
+        return name.split("__")[1] if name.count("__") >= 2 else name[5:]
+    return None
+
+
+def make_tools_report():
+    stats = _load_tools()
+    if not stats:
+        sys.exit("No tool data yet. Use Claude Code with Loop running, then check back.")
+    servers, builtin = {}, []
+    for name, e in stats.items():
+        srv = server_of(name)
+        if srv:
+            s_ = servers.setdefault(srv, {"tools": 0, "tokens": 0, "uses": 0, "requests": 0, "cost": 0.0})
+            s_["tools"] += 1
+            s_["tokens"] += e.get("tokens", 0)
+            s_["uses"] += e.get("uses", 0)
+            s_["requests"] = max(s_["requests"], e.get("requests", 0))
+            s_["cost"] += e.get("cost_usd", 0)
+        else:
+            builtin.append((name, e))
+
+    print("Tools your agent carries on every request\n")
+    if servers:
+        print("MCP servers (you can remove these):")
+        for srv, v in sorted(servers.items(), key=lambda kv: -kv[1]["cost"]):
+            flag = "  <- never used" if v["uses"] == 0 else ""
+            print(f"  {srv:<24} {v['tools']:>3} tool{'s' if v['tools'] != 1 else ' '}  ~{v['tokens'] / 1000:5.1f}k tokens/request  "
+                  f"used {v['uses']:>4}x in {v['requests']:>5} requests  ~${v['cost']:.2f}{flag}")
+        unused = [srv for srv, v in servers.items() if v["uses"] == 0 and v["tokens"] > 0]
+        if unused:
+            total = sum(servers[s_]["cost"] for s_ in unused)
+            print(f"\n  Never-used servers cost about ${total:.2f} so far. To remove one from Claude Code:")
+            for srv in unused:
+                print(f"    claude mcp remove {srv}")
+    else:
+        print("No MCP servers in use (or their tools load on demand), so nothing to remove there.")
+
+    if builtin:
+        tok = sum(e.get("tokens", 0) for _, e in builtin)
+        cost = sum(e.get("cost_usd", 0) for _, e in builtin)
+        print(f"\nBuilt-in tools: {len(builtin)} tools, ~{tok / 1000:.1f}k tokens/request, ~${cost:.2f}. "
+              "These come with the agent itself.")
+        quiet = sorted((n for n, e in builtin if e.get("uses", 0) == 0 and e.get("requests", 0) >= 20))
+        if quiet:
+            print("  Never used so far: " + ", ".join(quiet))
+    print("\nCosts are estimates: definitions are usually read from cache, at the cache-read price.")
+
+
 # ---------- the proxy ----------
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
@@ -223,6 +346,11 @@ async def proxy(path: str, request: Request):
                 usage = find_usage(data)
                 if usage:
                     log_step(provider, model, body, usage, started)
+                    if provider == "anthropic":
+                        try:
+                            track_tools(body, tool_names_used(data), model)
+                        except Exception:
+                            pass
                 elif resp.status_code < 400:
                     log_unrecognised(provider, path, resp.status_code,
                                      resp.headers.get("content-type", ""), shape_of(data))
@@ -231,7 +359,7 @@ async def proxy(path: str, request: Request):
         return Response(content, status_code=resp.status_code, headers=out_headers)
 
     async def relay():
-        usage, buf, seen = {}, "", set()
+        usage, buf, seen, used = {}, "", set(), []
         try:
             async for chunk in resp.aiter_bytes():
                 yield chunk
@@ -251,10 +379,16 @@ async def proxy(path: str, request: Request):
                     found = find_usage(event)
                     if found:
                         usage.update({k: v for k, v in found.items() if v is not None})
+                    used.extend(tool_names_used(event))
         finally:
             await resp.aclose()
             if usage:
                 log_step(provider, model, body, usage, started)
+                if provider == "anthropic":
+                    try:
+                        track_tools(body, used, model)
+                    except Exception:                    # the tally must never break a request
+                        pass
             elif measure and resp.status_code < 400:
                 log_unrecognised(provider, path, resp.status_code,
                                  resp.headers.get("content-type", ""),
@@ -289,6 +423,7 @@ There are two modes. Pick the one that matches how your tool signs in.
 
 Only the terminal tab where you set these variables is measured.
 See your own chart:   python3 loop_meter.py chart
+Find unused tools:    python3 loop_meter.py tools
 Share anonymous stats (opt-in, token counts only):  python3 loop_meter.py share
 Something not working?  python3 loop_meter.py report   then attach the file to
 an issue at {issues}
@@ -476,9 +611,9 @@ def make_chart(log_path, out_path="loop_tax_chart.png"):
 def main():
     p = argparse.ArgumentParser(
         description="Measure the Loop Tax of AI coding agents.",
-        epilog="commands: proxy (default, API keys) | intercept (logins) | setup | chart | share | report")
+        epilog="commands: proxy (default, API keys) | intercept (logins) | setup | chart | tools | share | report")
     p.add_argument("command", nargs="?", default="proxy",
-                   choices=["proxy", "intercept", "setup", "chart", "share", "report"])
+                   choices=["proxy", "intercept", "setup", "chart", "tools", "share", "report"])
     p.add_argument("--port", type=int, help="default 8787, or 8080 for intercept")
     p.add_argument("--log", default="loop_meter.jsonl", help="where to save step logs")
     p.add_argument("--default", default="anthropic",
@@ -496,6 +631,9 @@ def main():
         return make_share(args.log)
     if args.command == "chart":
         return make_chart(args.log)
+    if args.command == "tools":
+        cfg.log = args.log
+        return make_tools_report()
     if args.command == "report":
         return make_report()
     if args.command == "intercept":
