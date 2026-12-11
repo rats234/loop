@@ -16,7 +16,7 @@ In our first tests (Claude Code, Sonnet 5.5, 7 sessions):
 
 These are small tests on one tool. Run it on your own work and see what you get.
 
-## Install (one line, macOS)
+## Install (one line, macOS or Linux)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rats234/loop/main/install.sh | sh
@@ -42,7 +42,9 @@ loop off      # undo everything: stops Loop and puts Claude Code back exactly as
 
 **Built not to break Claude Code.** A watchdog checks every 2 minutes. If Loop ever stops and can't be restarted, Claude Code is switched back to Anthropic directly and you get a notification.
 
-What the installer does: puts everything in `~/.loop` (with its own private Python environment), adds the `loop` command, registers a background service plus the weekly summary and watchdog, and adds two lines to the `env` block of `~/.claude/settings.json` (`ANTHROPIC_BASE_URL`, plus `ENABLE_TOOL_SEARCH=true` so MCP tool search stays on behind a proxy). It backs up your settings first, and `loop off` restores the original values. If you already use another gateway, it leaves Claude Code alone.
+Linux support is new and has been tested in simulation only so far; please report how it goes.
+
+What the installer does: puts everything in `~/.loop` (with its own private Python environment), adds the `loop` command, registers a background service plus the weekly summary and watchdog (launchd on macOS, systemd user services on Linux), and adds two lines to the `env` block of `~/.claude/settings.json` (`ANTHROPIC_BASE_URL`, plus `ENABLE_TOOL_SEARCH=true` so MCP tool search stays on behind a proxy). It backs up your settings first, and `loop off` restores the original values. If you already use another gateway, it leaves Claude Code alone.
 
 Open Claude Code sessions keep their old settings, so restart them after installing.
 
@@ -166,6 +168,13 @@ So Loop Meter measures and explains, and never edits your traffic. The savings t
 - **Re-sent context**: the share of input tokens served from the provider's prompt cache.
 - **Dollars**: estimates from Anthropic's published list prices in [`loop_prices.py`](loop_prices.py) (checked December 2026). Discounts, subscriptions and price changes aren't reflected. Add or override prices in `~/.loop/prices.json`. Steps from models with unknown prices are counted in tokens but not in dollars.
 - Tiny side calls (under 5,000 tokens) are left out of charts.
+
+## Running the tests
+
+```bash
+python3 -m pip install fastapi uvicorn httpx matplotlib pytest
+python3 -m pytest -q tests
+```
 
 ## License
 
