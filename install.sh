@@ -62,4 +62,4 @@ esac
 say ""
 "$DIR/loop" on
 say ""
-say "Open a new Terminal window to use the 'loop' command (or run: $DIR/loop status).";
+say "Open a new Terminal window to use the 'loop' command (or run: $DIR/loop status)."
