@@ -22,6 +22,14 @@ These are small tests on one tool. Run it on your own work and see what you get.
 curl -fsSL https://raw.githubusercontent.com/rats234/loop/main/install.sh | sh
 ```
 
+Or with Homebrew:
+
+```bash
+brew tap rats234/loop https://github.com/rats234/loop
+brew install loop-meter
+loop on
+```
+
 That's it. Loop runs in the background (and starts when you log in), and Claude Code is connected automatically. Keep using Claude Code as normal.
 
 ```bash
