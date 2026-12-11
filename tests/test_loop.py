@@ -82,12 +82,16 @@ def fake_api():
         seen.append(body)
         usage = {"input_tokens": 10, "cache_creation_input_tokens": 1000,
                  "cache_read_input_tokens": 9000}
+        content = [{"type": "tool_use", "id": "t1", "name": "Read", "input": {}}] if body.get("tools") else []
         if not body.get("stream"):
-            return JSONResponse({"content": [], "usage": {**usage, "output_tokens": 5}})
+            return JSONResponse({"content": content, "usage": {**usage, "output_tokens": 5}})
 
         async def events():
             yield "data: " + json.dumps({"type": "message_start",
                                          "message": {"usage": {**usage, "output_tokens": 1}}}) + "\n\n"
+            for block in content:
+                yield "data: " + json.dumps({"type": "content_block_start", "index": 0,
+                                             "content_block": block}) + "\n\n"
             yield "data: " + json.dumps({"type": "message_delta", "usage": {"output_tokens": 42}}) + "\n\n"
         return StreamingResponse(events(), media_type="text/event-stream")
 
@@ -103,6 +107,14 @@ def fake_api():
             time.sleep(0.05)
     yield f"http://127.0.0.1:{port}", seen
     server.should_exit = True
+
+
+@pytest.fixture(autouse=True)
+def fresh_http_client():
+    """Each test runs its own event loop, so give the proxy a new connection pool."""
+    import httpx
+    loop_meter.client = httpx.AsyncClient(timeout=None)
+    yield
 
 
 def test_proxy_logs_streaming_and_plain_replies(fake_api, tmp_path):
@@ -122,6 +134,32 @@ def test_proxy_logs_streaming_and_plain_replies(fake_api, tmp_path):
     assert rows[0]["input_total"] == 10010 and rows[0]["cache_read"] == 9000
     assert rows[0]["cost_usd"] > 0
     assert seen[-1] == body                       # forwarded unchanged
+
+
+def test_unused_tools_are_found(fake_api, tmp_path, capsys):
+    from fastapi.testclient import TestClient
+    url, _ = fake_api
+    loop_meter.UPSTREAMS["anthropic"] = url
+    loop_meter.cfg.log = str(tmp_path / "log.jsonl")
+    tools = [{"name": "Read", "description": "read a file", "input_schema": {"type": "object"}},
+             {"name": "mcp__github__create_issue", "description": "x" * 4000, "input_schema": {}},
+             {"name": "mcp__github__list_prs", "description": "y" * 2000, "input_schema": {}},
+             {"name": "mcp__lazy__search", "description": "z" * 4000, "input_schema": {},
+              "defer_loading": True}]
+    body = {"model": "claude-sonnet-5-5", "tools": tools,
+            "messages": [{"role": "user", "content": "hi"}]}
+    with TestClient(loop_meter.app) as client:
+        for streaming in (True, False, True):
+            client.post("/anthropic/v1/messages", json={**body, "stream": streaming})
+    stats = json.load(open(tmp_path / "loop_tools.json"))
+    assert stats["Read"]["uses"] == 3 and stats["Read"]["requests"] == 3
+    assert stats["mcp__github__create_issue"]["uses"] == 0
+    assert stats["mcp__github__create_issue"]["tokens"] > 900
+    assert stats["mcp__lazy__search"]["tokens"] == 0          # deferred tools cost nothing
+    loop_meter.make_tools_report()
+    out = capsys.readouterr().out
+    assert "github" in out and "never used" in out and "claude mcp remove github" in out
+    assert "claude mcp remove lazy" not in out
 
 
 # ---------- loop command: Claude Code settings ----------
